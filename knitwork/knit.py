@@ -18,8 +18,8 @@ def pure_merge(
     pairs_df: "pd.DataFrame",
     output_dir: str = "knitwork_output",
     cached_only: bool = False,
-    limit: int = 5,
-    timeout: float | None = None,
+    limit: int = CONFIG["KNITWORK_NLIMIT"],
+    timeout: float = CONFIG["KNITWORK_QUERY_TIMEOUT"],
 ) -> "pd.DataFrame":
     """Generate 'pure' Knitwork merges'"""
 
@@ -110,8 +110,8 @@ def impure_merge(
     pairs_df: "pd.DataFrame",
     output_dir: str = "knitwork_output",
     cached_only: bool = False,
-    limit: int = 5,
-    timeout: float | None = None,
+    limit: int = CONFIG["KNITWORK_NLIMIT"],
+    timeout: float = CONFIG["KNITWORK_QUERY_TIMEOUT"],
 ) -> "pd.DataFrame":
     """Generate 'impure' Knitwork merges'"""
 
@@ -219,15 +219,21 @@ def create_dirs(output_dir: str | Path) -> (Path, Path):
 
 
 def get_unique_substructure_pairs(df):
-
-    # get unique substructure pairs
-
     substructure_pairs = set()
+    SEEN_PAIRS_CACHE = set()
+
     for i, row in df.iterrows():
         for subnode_A in row["subnodes_A"]:
             for synthon_B in row["synthons_B"]:
+                substructure_pair = (subnode_A, synthon_B)
+
+                if substructure_pair in SEEN_PAIRS_CACHE:
+                    continue
+
+                SEEN_PAIRS_CACHE.add(substructure_pair)
                 substructure_pairs.add((i, subnode_A, synthon_B))
 
-    mrich.var("#unique substructure pairs", len(substructure_pairs))
+    SEEN_PAIRS_CACHE.clear()
 
+    mrich.var("#unique substructure pairs", len(substructure_pairs))
     return substructure_pairs

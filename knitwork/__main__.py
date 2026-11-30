@@ -34,7 +34,7 @@ def pure_merge(
     fragment_dir: str = "fragment_output",
     output_dir: str = "knitwork_output",
     cached_only: bool = False,
-    limit: int = 5,
+    limit: int | None = None,
     timeout: float | None = None,
     config_path: str = None,
 ):
@@ -44,6 +44,7 @@ def pure_merge(
 
     init_config(config_path=config_path)
 
+    from .config import CONFIG
     from .knit import pure_merge as merge
     import pandas as pd
 
@@ -61,8 +62,8 @@ def pure_merge(
         pairs_df=pairs_df,
         output_dir=output_dir,
         cached_only=cached_only,
-        limit=limit,
-        timeout=timeout,
+        limit=CONFIG["KNITWORK_NLIMIT"] if limit is None else limit,
+        timeout=CONFIG["KNITWORK_QUERY_TIMEOUT"] if timeout is None else timeout,
     )
 
 
@@ -71,7 +72,7 @@ def impure_merge(
     fragment_dir: str = "fragment_output",
     output_dir: str = "knitwork_output",
     cached_only: bool = False,
-    limit: int = 5,
+    limit: int | None = None,
     timeout: float | None = None,
     config_path: str = None,
 ):
@@ -81,6 +82,7 @@ def impure_merge(
 
     init_config(config_path=config_path)
 
+    from .config import CONFIG
     from .knit import impure_merge as merge
     import pandas as pd
 
@@ -98,8 +100,8 @@ def impure_merge(
         pairs_df=pairs_df,
         output_dir=output_dir,
         cached_only=cached_only,
-        limit=limit,
-        timeout=timeout,
+        limit=CONFIG["KNITWORK_NLIMIT"] if limit is None else limit,
+        timeout=CONFIG["KNITWORK_QUERY_TIMEOUT"] if timeout is None else timeout,
     )
 
 
@@ -129,7 +131,12 @@ def configure(
         elif value == "True":
             value = True
         else:
-            raise ValueError("value must be 'True' or 'False'")
+            raise ValueError(f"Value for {var} must be 'True' or 'False'")
+    elif t == int | None:
+        if value.lower() in {"none", "null"}:
+            value = None
+        else:
+            value = int(value)
     elif t != str:
         value = t(value)
 

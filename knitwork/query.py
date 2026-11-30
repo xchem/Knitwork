@@ -1,3 +1,5 @@
+from operator import index
+
 import mrich
 import logging
 from mrich import print
@@ -88,9 +90,8 @@ async def close_adriver():
 
 async def aget_subnodes(
     smiles: str,
-    num_hops: int = 25,
+    num_hops: int = CONFIG["FRAGMENT_NHOPS_SUBNODES"],
     terminal_nodes: bool = CONFIG["FRAGMENT_TERMINAL_SUBNODES"],
-    prevent_cylces: bool = True,
     progress=None,
     task=None,
     timeout=None,
@@ -103,32 +104,18 @@ async def aget_subnodes(
     :return: list of unique subnode SMILES
     """
 
-    if prevent_cylces:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})
-        CALL apoc.path.expandConfig(a, {
-          relationshipFilter: 'FRAG>',
-          minLevel: 0,
-          maxLevel: %(num_hops)d,
-          uniqueness: 'RELATIONSHIP_GLOBAL'
-        }) YIELD path
-        WITH last(nodes(path)) AS f, relationships(path) AS e
-        """ % {
-            "smiles": smiles,
-            "num_hops": num_hops,
-        }
-    else:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})-[e:FRAG*0..%(num_hops)d]->(f:F2)
-        """ % {
-            "smiles": smiles,
-            "num_hops": num_hops,
-        }
+    query = """
+            MATCH (a:F2 {smiles: '%(smiles)s'})-[e:FRAG*0..%(num_hops)d]->(f:F2)
+            WHERE NOT f.smiles CONTAINS '.'
+            """ % {
+                "smiles": smiles,
+                "num_hops": num_hops,
+            }
 
     if terminal_nodes:
         query = query + " WHERE NOT ()-[:FRAG]-(f)-[:FRAG]->()"
 
-    query = query + " RETURN f"
+    query = query + " RETURN DISTINCT f"
 
     records = await arun_query(query, timeout=timeout)
     subnodes = [record["f"]["smiles"] for record in records]
@@ -141,9 +128,8 @@ async def aget_subnodes(
 
 async def aget_synthons(
     smiles: str,
-    num_hops: int = 25,
+    num_hops: int = CONFIG["FRAGMENT_NHOPS_SYNTHONS"],
     terminal_nodes: bool = CONFIG["FRAGMENT_TERMINAL_SYNTHONS"],
-    prevent_cylces: bool = True,
     progress=None,
     task=None,
     timeout=None,
@@ -157,27 +143,12 @@ async def aget_synthons(
     :return: list of constituent synthon SMILES strings
     """
 
-    if prevent_cylces:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})
-        CALL apoc.path.expandConfig(a, {
-          relationshipFilter: 'FRAG>',
-          minLevel: 0,
-          maxLevel: %(num_hops)d,
-          uniqueness: 'RELATIONSHIP_GLOBAL'
-        }) YIELD path
-        WITH last(nodes(path)) AS b, relationships(path) AS e
-        """ % {
-            "smiles": smiles,
-            "num_hops": num_hops,
-        }
-    else:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})-[e:FRAG*0..%(num_hops)d]->(b:F2)
-        """ % {
-            "smiles": smiles,
-            "num_hops": num_hops,
-        }
+    query = """
+            MATCH (a:F2 {smiles: '%(smiles)s'})-[e:FRAG*0..%(num_hops)d]->(b:F2)
+            """ % {
+                "smiles": smiles,
+                "num_hops": num_hops,
+            }
 
     if terminal_nodes:
         query = query + " WHERE NOT ()-[:FRAG]-(b)-[:FRAG]->()"
@@ -208,42 +179,22 @@ async def aget_synthons(
 
 async def aget_r_groups(
     smiles: str,
-    num_hops: int = 25,
-    prevent_cylces: bool = True,
+    num_hops: int = CONFIG["FRAGMENT_NHOPS_SYNTHONS"],
     progress=None,
     task=None,
     timeout=None,
 ):
 
-    if prevent_cylces:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})
-        CALL apoc.path.expandConfig(a, {
-          relationshipFilter: 'FRAG>',
-          minLevel: 0,
-          maxLevel: %(num_hops)d,
-          uniqueness: 'RELATIONSHIP_GLOBAL'
-        }) YIELD path
-        WITH last(nodes(path)) AS b, relationships(path) AS e
-        WHERE NOT ()-[:FRAG]-(b)-[:FRAG]->()
-        AND e[-1].prop_synthon contains '[Xe]'
-        AND NOT e[-1].prop_synthon=e[-2].prop_synthon
-        RETURN e[-1].prop_synthon AS synthon, e[-2].prop_synthon AS r_group;
-        """ % {
-            "smiles": smiles,
-            "num_hops": num_hops,
-        }
-    else:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})-[e:FRAG*0..%(num_hops)d]->(b:F2)
-        WHERE NOT ()-[:FRAG]-(b)-[:FRAG]->()
-        AND e[-1].prop_synthon contains '[Xe]'
-        AND NOT e[-1].prop_synthon=e[-2].prop_synthon
-        RETURN e[-1].prop_synthon AS synthon, e[-2].prop_synthon AS r_group;
-        """ % {
-            "smiles": smiles,
-            "num_hops": num_hops,
-        }
+    query = """
+            MATCH (a:F2 {smiles: '%(smiles)s'})-[e:FRAG*0..%(num_hops)d]->(b:F2)
+            WHERE NOT ()-[:FRAG]-(b)-[:FRAG]->()
+            AND e[-1].prop_synthon contains '[Xe]'
+            AND NOT e[-1].prop_synthon=e[-2].prop_synthon
+            RETURN e[-1].prop_synthon AS synthon, e[-2].prop_synthon AS r_group;
+            """ % {
+                "smiles": smiles,
+                "num_hops": num_hops,
+            }
 
     records = await arun_query(query, timeout=timeout)
     results = []
@@ -259,73 +210,89 @@ async def aget_r_groups(
 def get_pure_expansions(
     smiles: str,
     synthon: str,
-    num_hops: int = 2,
-    limit: int = 5,
+    max_hops: int = CONFIG["KNITWORK_MAX_HOPS"],
+    limit: int | None = CONFIG["KNITWORK_NLIMIT"],
     index: int | None = None,
-    prevent_cylces: bool = True,
+    prevent_cylces: bool = CONFIG["KNITWORK_PREVENT_CYCLES"],
+    min_results: int = CONFIG["KNITWORK_MIN_RESULTS"],
+    timeout: float = CONFIG["KNITWORK_QUERY_TIMEOUT"],
     cache_dir=None,
     cached_only=False,
-    timeout=None,
 ):
 
+    num_hops = 0
+    n_results = 0
+    time_elapsed = 0.0
+    t0 = time.time()
+    
+    logging.info(f"Starting pure expansion {index} {smiles} {synthon}")
+
     if cache_dir:
-        cache_file = cache_dir / f"pure_{smiles}_{synthon}_{num_hops}_{limit}.json"
+        cache_file = cache_dir / f"pure_{smiles}_{synthon}_{max_hops}.json"
         if cache_file.exists():
             logging.info(f"Using cache {index} {smiles} {synthon}")
             return json.load(open(cache_file, "rt"))
         elif cached_only:
             return None
+    
+    while (
+        num_hops <= max_hops
+        and n_results <= min_results
+        and time_elapsed < timeout
+        ):
 
-    if prevent_cylces:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})
-        CALL apoc.path.expandConfig(a, {
-          relationshipFilter: '<FRAG',
-          minLevel: 0,
-          maxLevel: %(num_hops)d,
-          uniqueness: 'RELATIONSHIP_GLOBAL'
-        }) YIELD path
-        WITH last(nodes(path)) AS b
-        MATCH (b)<-[e:FRAG]-(c:Mol)
-        WHERE e.prop_synthon = '%(synthon)s'
-        RETURN c.smiles AS smi, c.cmpd_ids AS ids
-        """ % {
-            "smiles": smiles,
-            "synthon": synthon,
-            "num_hops": num_hops
+        if prevent_cylces:
+            query = """
+            MATCH (a:F2 {smiles: '%(smiles)s'})
+            CALL apoc.path.expandConfig(a, {
+            relationshipFilter: '<FRAG',
+            minLevel: 0,
+            maxLevel: %(num_hops)d,
+            uniqueness: 'NODE_GLOBAL'
+            }) YIELD path
+            WITH DISTINCT last(nodes(path)) AS b
+            MATCH (b)<-[e:FRAG]-(c:Mol)
+            WHERE e.prop_synthon = '%(synthon)s'
+            RETURN DISTINCT c.smiles AS smi, c.cmpd_ids AS ids
+            """ % {
+                "smiles": smiles,
+                "synthon": synthon,
+                "num_hops": num_hops
+                }
+        else:
+            query = """
+            MATCH (a:F2 {smiles: '%(smiles)s'})<-[:FRAG*0..%(num_hops)d]-(b:F2)<-[e:FRAG]-(c:Mol)
+            WHERE e.prop_synthon='%(synthon)s'
+            WITH c.smiles AS smi, c.cmpd_ids AS ids
+            RETURN DISTINCT smi, ids
+            """ % {
+                "smiles": smiles,
+                "synthon": synthon,
+                "num_hops": num_hops
             }
-    else:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})<-[:FRAG*0..%(num_hops)d]-(b:F2)<-[e:FRAG]-(c:Mol)
-        WHERE e.prop_synthon='%(synthon)s'
-        WITH c.smiles AS smi, c.cmpd_ids AS ids
-        RETURN smi, ids
-        """ % {
-            "smiles": smiles,
-            "synthon": synthon,
-            "num_hops": num_hops
-        }
 
-    if limit:
-        query = query + f" LIMIT {limit}"
+        if limit is not None:
+            query = query + f" LIMIT {limit}"
 
-    logging.info(f"Starting pure expansion {index} {smiles} {synthon}")
+        try:
+            records = run_query(query)
+        except Exception as e:
+            mrich.error(index, e)
+            raise Exception(f"{smiles=} {synthon=} {num_hops=} {e}")
 
-    try:
-        records = run_query(query, timeout=timeout)
-    except Exception as e:
-        mrich.error(index, e)
-        raise Exception(f"{smiles=} {synthon=} {e}")
-
-    results = []
-    for record in records:
-        if record:
-            results.append((record["ids"], record["smi"]))
+        results = []
+        for record in records:
+            if record:
+                results.append((record["ids"], record["smi"]))
+        
+        time_elapsed = time.time() - t0
+        n_results = len(results)
+        num_hops += 1
 
     if cache_dir:
         json.dump(results, open(cache_file, "wt"), indent=2)
 
-    logging.info(f"Success {index} {smiles} {synthon} #results: {len(results)}")
+    logging.info(f"Success {index} {smiles} {synthon} #results: {len(results)} (#hops: {num_hops-1}, time: {time_elapsed:.2f}s)")
 
     return results
 
@@ -333,24 +300,30 @@ def get_pure_expansions(
 def get_impure_expansions(
     smiles: str,
     synthon: str,
-    num_hops: int = 2,
-    limit: int = 5,
+    max_hops: int = CONFIG["KNITWORK_MAX_HOPS"],
+    limit: int | None = CONFIG["KNITWORK_NLIMIT"],
     index: int | None = None,
-    prevent_cylces: bool = True,
+    prevent_cylces: bool = CONFIG["KNITWORK_PREVENT_CYCLES"],
+    min_results: int = CONFIG["KNITWORK_MIN_RESULTS"],
+    timeout: float = CONFIG["KNITWORK_QUERY_TIMEOUT"],
     cache_dir=None,
     cached_only=False,
-    timeout=None,
 ):
 
+    num_hops = 0
+    n_results = 0
+    time_elapsed = 0.0
+    t0 = time.time()
+
+    logging.info(f"Starting impure expansion {index} {smiles} {synthon}")
+
     if cache_dir:
-        cache_file = cache_dir / f"impure_{smiles}_{synthon}_{num_hops}_{limit}.json"
+        cache_file = cache_dir / f"impure_{smiles}_{synthon}_{max_hops}.json"
         if cache_file.exists():
             logging.info(f"Using cache {index} {smiles} {synthon}")
             return json.load(open(cache_file, "rt"))
         elif cached_only:
             return None
-
-    logging.info(f"Starting impure expansion {index} {smiles} {synthon}")
 
     sig_factory = load_sig_factory(
         fdef_file=CONFIG["FINGERPRINT_FDEF"],
@@ -363,71 +336,80 @@ def get_impure_expansions(
     threshold = CONFIG["KNITWORK_SIMILARITY_THRESHOLD"]
     metric = CONFIG["KNITWORK_SIMILARITY_METRIC"]
 
-    if prevent_cylces:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})
-        CALL apoc.path.expandConfig(a, {
-          relationshipFilter: '<FRAG',
-          minLevel: 0,
-          maxLevel: %(num_hops)d,
-          uniqueness: 'RELATIONSHIP_GLOBAL'
-        }) YIELD path
-        WITH last(nodes(path)) AS b
-        MATCH (b)<-[e:FRAG]-(c:Mol)
-        WHERE e.prop_pharmfp IS NOT NULL
-        WITH %(metric)s(e.prop_pharmfp, %(vector)s) AS sim, c.smiles AS smi, e.prop_synthon AS syn, c.cmpd_ids AS ids
-        WHERE sim >= %(threshold)d
-        AND NOT e.prop_synthon='%(synthon)s'
-        RETURN smi, syn, sim, ids
-        """ % {
-            "smiles": smiles,
-            "synthon": synthon,
-            "num_hops": num_hops,
-            "metric": metric,
-            "vector": vector,
-            "threshold": threshold
-        }
-    else:
-        query = """
-        MATCH (a:F2 {smiles: '%(smiles)s'})<-[:FRAG*0..%(num_hops)d]-(b:F2)<-[e:FRAG]-(c:Mol)
-        WHERE e.prop_pharmfp IS NOT NULL
-        WITH %(metric)s(e.prop_pharmfp, %(vector)s) AS sim, c.smiles AS smi, e.prop_synthon AS syn, c.cmpd_ids AS ids
-        WHERE sim >= %(threshold)d
-        AND NOT e.prop_synthon='%(synthon)s'
-        RETURN smi, syn, sim, ids
-        """ % {
-            "smiles": smiles,
-            "synthon": synthon,
-            "num_hops": num_hops,
-            "metric": metric,
-            "vector": vector,
-            "threshold": threshold
-        }
+    while (
+        num_hops <= max_hops
+        and n_results <= min_results
+        and (timeout is None or time_elapsed < timeout)
+    ):
+        if prevent_cylces:
+            query = """
+            MATCH (a:F2 {smiles: '%(smiles)s'})
+            CALL apoc.path.expandConfig(a, {
+              relationshipFilter: '<FRAG',
+              minLevel: 0,
+              maxLevel: %(num_hops)d,
+              uniqueness: 'NODE_GLOBAL'
+            }) YIELD path
+            WITH DISTINCT last(nodes(path)) AS b
+            MATCH (b)<-[e:FRAG]-(c:Mol)
+            WHERE e.prop_pharmfp IS NOT NULL
+            WITH %(metric)s(e.prop_pharmfp, %(vector)s) AS sim, c.smiles AS smi, e.prop_synthon AS syn, c.cmpd_ids AS ids
+            WHERE sim >= %(threshold)d
+            AND NOT e.prop_synthon='%(synthon)s'
+            RETURN DISTINCT smi, syn, sim, ids
+            """ % {
+                "smiles": smiles,
+                "synthon": synthon,
+                "num_hops": num_hops,
+                "metric": metric,
+                "vector": vector,
+                "threshold": threshold
+            }
+        else:
+            query = """
+            MATCH (a:F2 {smiles: '%(smiles)s'})<-[:FRAG*0..%(num_hops)d]-(b:F2)<-[e:FRAG]-(c:Mol)
+            WHERE e.prop_pharmfp IS NOT NULL
+            WITH %(metric)s(e.prop_pharmfp, %(vector)s) AS sim, c.smiles AS smi, e.prop_synthon AS syn, c.cmpd_ids AS ids
+            WHERE sim >= %(threshold)d
+            AND NOT e.prop_synthon='%(synthon)s'
+            RETURN DISTINCT smi, syn, sim, ids
+            """ % {
+                "smiles": smiles,
+                "synthon": synthon,
+                "num_hops": num_hops,
+                "metric": metric,
+                "vector": vector,
+                "threshold": threshold
+            }
 
-    if limit:
-        query = query + f" LIMIT {limit}"
+        if limit is not None:
+            query = query + f" LIMIT {limit}"
 
-    try:
-        records = run_query(query, timeout=timeout)
-    except Exception as e:
-        mrich.error(index, e)
-        raise Exception(f"{smiles=} {synthon=} {e}")
+        try:
+            records = run_query(query)
+        except Exception as e:
+            mrich.error(index, e)
+            raise Exception(f"{smiles=} {synthon=} {num_hops=} {e}")
 
-    results = []
-    for record in records:
-        if record:
-            results.append(
-                (
-                    record["smi"],  # expansion
-                    record["syn"],  # synthon
-                    record["sim"],  # similarity
-                    record["ids"],  # compound names / IDs
-            )
-        )
+        results = []
+        for record in records:
+            if record:
+                results.append(
+                    (
+                        record["smi"],  # expansion
+                        record["syn"],  # synthon
+                        record["sim"],  # similarity
+                        record["ids"],  # compound names / IDs
+                    )
+                )
+
+        time_elapsed = time.time() - t0
+        n_results = len(results)
+        num_hops += 1
 
     if cache_dir:
         json.dump(results, open(cache_file, "wt"), indent=2)
 
-    logging.info(f"Success {index} {smiles} {synthon} #results: {len(results)}")
+    logging.info(f"Success {index} {smiles} {synthon} #results: {len(results)} (#hops: {num_hops-1}, time: {time_elapsed:.2f}s)")
 
     return results
