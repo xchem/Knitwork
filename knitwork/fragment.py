@@ -16,6 +16,7 @@ def fragment(
     output_dir: Path | str = "fragment_output",
     overlap_cutoff: float = CONFIG["FRAGMENT_OVERLAP_CUTOFF"],
     distance_cutoff: float = CONFIG["FRAGMENT_DISTANCE_CUTOFF"],
+    subnodes_from_synthons: float = CONFIG["SUBNODES_FROM_SYNTHONS"],
     discard_props: bool = True,
     timeout: float | None = None,
 ):
@@ -73,22 +74,27 @@ def fragment(
     mol_df.loc[:, "r_groups"] = mol_df["smiles"].map(lambda s: results[s]["r_groups"])
 
     # construct subnodes from synthons
-    for i, row in mol_df.iterrows():
-        for synthon in row["synthons"]:
-            mol = Chem.MolFromSmiles("[Xe]c1cscn1")
-            atoms_to_remove = [
-                atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() == 54
-            ]
-            emol = Chem.EditableMol(mol)
-            for idx in sorted(
-                atoms_to_remove, reverse=True
-            ):  # reverse to avoid index shift
-                emol.RemoveAtom(idx)
-            new_mol = emol.GetMol()
-            Chem.SanitizeMol(new_mol)
-            new_s = Chem.MolToSmiles(new_mol)
-            if new_s not in row["subnodes"]:
-                mol_df.loc[i, "subnodes"].append(new_s)
+    if subnodes_from_synthons:
+        for i, row in mol_df.iterrows():
+            for synthon in row["synthons"]:
+                mol = Chem.MolFromSmiles(synthon)
+                atoms_to_remove = [
+                    atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() == 54
+                ]
+                emol = Chem.EditableMol(mol)
+                for idx in sorted(
+                    atoms_to_remove, reverse=True
+                ):  # reverse to avoid index shift
+                    emol.RemoveAtom(idx)
+                new_mol = emol.GetMol()
+                try:
+                    Chem.SanitizeMol(new_mol)
+                except:
+                    print(f"Failed to sanitize {synthon} -> {Chem.MolToSmiles(new_mol)}")
+                    continue
+                new_s = Chem.MolToSmiles(new_mol)
+                if new_s not in row["subnodes"]:
+                    mol_df.loc[i, "subnodes"].append(new_s)
 
     # write mol_df
     mol_df_path = output_dir / "molecules.pkl.gz"
