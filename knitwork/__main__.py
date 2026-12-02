@@ -38,7 +38,7 @@ def pure_merge(
     timeout: float | None = None,
     config_path: str = None,
 ):
-    """Enumerate 'pure' knitwork merges"""
+    """Enumerate 'pure' knitwork merges for each subnode-synthon pair"""
 
     mrich.h1("PURE MERGE")
 
@@ -76,7 +76,7 @@ def impure_merge(
     timeout: float | None = None,
     config_path: str = None,
 ):
-    """Enumerate 'impure' knitwork merges"""
+    """Enumerate 'impure' knitwork merges for each subnode-synthon pair"""
 
     mrich.h1("IMPURE MERGE")
 
@@ -103,6 +103,28 @@ def impure_merge(
         limit=CONFIG["KNITWORK_NLIMIT"] if limit is None else limit,
         timeout=CONFIG["KNITWORK_QUERY_TIMEOUT"] if timeout is None else timeout,
     )
+
+
+@app.command()
+def enumerate(
+    input_sdf: str,
+    output_dir: str = "knitwork_output",
+    config_path: str = None,
+):
+    """Enumerate all possible molecules from an input SDF file"""
+
+    mrich.h1("ENUMERATE")
+    
+    init_config(config_path=config_path)
+
+    from .enumerate import enumerate as enum
+    from rdkit.Chem import PandasTools
+
+    input_sdf = Path(input_sdf)
+    mrich.var("input_sdf", input_sdf)
+    mol_df = PandasTools.LoadSDF(str(input_sdf.resolve()))
+
+    enum(mol_df, output_dir)
 
 
 @app.command()

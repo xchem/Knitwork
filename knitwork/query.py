@@ -413,3 +413,25 @@ def get_impure_expansions(
     logging.info(f"Success {index} {smiles} {synthon} #results: {len(results)} (#hops: {num_hops-1}, time: {time_elapsed:.2f}s)")
 
     return results
+
+
+def get_enumeration(
+    smiles: str,
+    timeout: float | None = None
+):
+    """Get molecules connected to a fragment with the given SMILES."""
+
+    query = """
+            MATCH (a:F2 {smiles: '%(smiles)s'})<-[e:FRAG]-(c:Mol)
+            WHERE NOT c.smiles='%(smiles)s'
+            RETURN DISTINCT c.smiles AS smiles, e.prop_synthon AS synthon, c.cmp_ids AS cmp_ids
+            """ % {
+                "smiles": smiles,
+            }
+
+    records = run_query(query, timeout=timeout)
+    return [
+        (record["smiles"], record["synthon"], record["cmp_ids"])
+        for record in records
+        if record
+    ]
