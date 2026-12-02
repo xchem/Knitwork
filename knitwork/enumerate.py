@@ -69,7 +69,7 @@ def enumerate(
     for (inspiration_smiles, inspiration), enumeration_results in zip(
         input_rows, results
     ):
-        for smiles, synthon, cmp_ids in enumeration_results:
+        for smiles, synthon, cmpd_ids in enumeration_results:
             mol = MolFromSmiles(smiles)
             if mol is None:
                 mrich.warning("Skipping invalid enumeration SMILES:", smiles)
@@ -88,7 +88,7 @@ def enumerate(
                     "inspiration": inspiration,
                     "inspiration_smiles": inspiration_smiles,
                     "synthon": synthon,
-                    "cmp_ids": cmp_ids,
+                    "catalogue_ids": cmpd_ids,
                 }
             )
 
@@ -100,7 +100,7 @@ def enumerate(
             "inspiration",
             "inspiration_smiles",
             "synthon",
-            "cmp_ids",
+            "catalogue_ids",
         ],
     )
     df.loc[:, "ID"] = df.index

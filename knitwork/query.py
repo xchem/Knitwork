@@ -424,14 +424,14 @@ def get_enumeration(
     query = """
             MATCH (a:F2 {smiles: '%(smiles)s'})<-[e:FRAG]-(c:Mol)
             WHERE NOT c.smiles='%(smiles)s'
-            RETURN DISTINCT c.smiles AS smiles, e.prop_synthon AS synthon, c.cmp_ids AS cmp_ids
+            RETURN DISTINCT c.smiles AS smiles, e.prop_synthon AS synthon, c.cmpd_ids AS ids
             """ % {
                 "smiles": smiles,
             }
 
     records = run_query(query, timeout=timeout)
     return [
-        (record["smiles"], record["synthon"], record["cmp_ids"])
+        (record["smiles"], record["synthon"], record["ids"])
         for record in records
         if record
     ]
