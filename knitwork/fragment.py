@@ -46,7 +46,7 @@ def fragment(
     # get mols
     if discard_props:
         mol_df = mol_df[["ID", "ROMol"]].copy()
-    mol_df.loc[:, "smiles"] = mol_df.apply(lambda x: MolToSmiles(x.ROMol), axis=1)
+    mol_df.loc[:, "smiles"] = mol_df.apply(lambda x: MolToSmiles(x.ROMol, canonical=True, isomericSmiles=False), axis=1)
     MOL_CACHE.update({r["smiles"]: r["ROMol"] for i, r in mol_df.iterrows()})
     n_molecules = len(mol_df)
     mrich.var("#molecules", n_molecules)
